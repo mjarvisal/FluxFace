@@ -3,6 +3,10 @@
 
 #include "stdbool.h"
 #include "esp_err.h"
+#include "spectrum.h"
+
+#define CONFIGBUFLEN 2048
+spectrum_t CONFIG_spectrum(void);
 
 #define MAX_LIMITS 7
 

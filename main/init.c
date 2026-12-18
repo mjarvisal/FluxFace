@@ -1,4 +1,7 @@
 #include <stdio.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include "web_assets.h"
 #include <string.h>
 #include "esp_err.h"
 #include "esp_littlefs.h"
@@ -16,6 +19,19 @@
 extern esp_err_t start_rest_server(const char *base_path);
 
 #define WEB_PAGE_MOUNT_POINT_IN_FS "/www"
+
+static esp_err_t seed_config(void)
+{
+    struct stat info;
+    if (stat("/www/config.json", &info) == 0) return ESP_OK;
+    if (errno != ENOENT) return ESP_FAIL;
+
+    FILE *file = fopen("/www/config.tmp", "wb");
+    if (!file) return ESP_FAIL;
+    bool ok = fwrite(default_config, 1, default_config_size, file) == default_config_size;
+    if (fclose(file) != 0 || !ok) return ESP_FAIL;
+    return rename("/www/config.tmp", "/www/config.json") == 0 ? ESP_OK : ESP_FAIL;
+}
 
 esp_err_t init_fs(void)
 {
@@ -41,11 +57,11 @@ esp_err_t init_fs(void)
     ret = esp_littlefs_info(conf.partition_label, &total, &used);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to get LittleFS partition information (%s)", esp_err_to_name(ret));
-        esp_littlefs_format(conf.partition_label);
+        return ret;
     } else {
         ESP_LOGI(TAG, "Partition size: total: %d, used: %d", total, used);
     }
-    return ESP_OK;
+    return seed_config();
 }
 
 esp_err_t check_reset_reason(void)
@@ -68,7 +84,6 @@ void init ( void )
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(init_fs());
-    ESP_ERROR_CHECK(debug_log_start());
     ESP_ERROR_CHECK(CONFIG_read_config_file());
 }
 

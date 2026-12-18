@@ -3,6 +3,7 @@
 
 #include "esp_err.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 /* Maximum length of a firmware version string (esp_app_desc_t.version is 32). */
 #define OTA_VERSION_MAX_LEN 32
@@ -36,6 +37,18 @@ esp_err_t ota_check_update(ota_check_result_t *result);
  * reboots into it. Returns ESP_ERR_INVALID_STATE if an OTA is already running.
  * Progress is observable through ota_get_status(). */
 esp_err_t ota_start_update(void);
+
+/* Identify the exact backup build even if two releases share a version. */
+#define OTA_BACKUP_ID_LEN 64
+typedef struct {
+    char version[OTA_VERSION_MAX_LEN + 1];
+    char id[OTA_BACKUP_ID_LEN + 1]; /* hexadecimal ELF SHA-256 */
+} ota_backup_t;
+
+esp_err_t ota_get_backup(ota_backup_t *backup);
+/* Recheck the confirmed image and select it for the next boot. The caller
+ * must restart after sending the HTTP response on success. */
+esp_err_t ota_select_backup(const char *expected_id);
 
 /* Fills the current OTA state, download progress percent (0-100, -1 if unknown)
  * and the last status/error message. */

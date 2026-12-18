@@ -6,7 +6,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>FluxFace</title>
     <link href="bootstrap.min.css" rel="stylesheet">
-    <link href="bootstrap-icons.min.css" rel="stylesheet">
 </head>
 
 <body>
@@ -104,7 +103,8 @@
                     </div>
 
                     <div class="tab-pane fade" id="nav-5" role="tabpanel" aria-labelledby="nav-5-tab" tabindex="5">
-                        <h1 class="h1 my-3">Limits Settings</h1>
+                        <h1 class="h1 my-3">Price colors</h1>
+                        <div class="px-3 mb-3" id="priceColors"></div>
                         <div class="mb-3 px-3" id="Limits"></div>
 
                     </div>
@@ -160,6 +160,13 @@
                             <button type="button" id="otaCheckBtn" class="btn btn-primary btn-lg mt-2 mb-4 mx-3">Check for updates</button>
                             <button type="button" id="otaUpdateBtn" class="btn btn-success btn-lg mt-2 mb-4 mx-3 d-none" disabled>Update</button>
                         </p>
+                        <section class="mx-3 mb-4 pt-3 border-top" aria-labelledby="backupHeading">
+                            <h2 class="h4" id="backupHeading">Previous firmware</h2>
+                            <p id="backupStatus" role="status">Checking the backup partition…</p>
+                            <p class="form-text">Reverting restarts the device using the other firmware slot.
+                                Saved settings stay in place. Older firmware may ignore newer settings.</p>
+                            <button type="button" id="rollbackBtn" class="btn btn-outline-danger" disabled>Revert firmware</button>
+                        </section>
                     </div>
                 </div>
             </div>
@@ -169,6 +176,8 @@
 
 
     <script src="bootstrap.bundle.min.js"></script>
+    <script src="rollback.js"></script>
+    <script src="spectrum.js"></script>
     <script>
         let global_settings = {};
         let config = {};
@@ -352,6 +361,7 @@
                         OtaShowProgress(false, 0);
                         OtaShowStatus(data.message || "Update failed.", "danger");
                         document.getElementById('otaCheckBtn').disabled = false;
+                        refreshBackup();
                     }
                 } catch (e) {
                     // Device may be rebooting after a successful update; stop polling quietly.
@@ -365,6 +375,7 @@
             const updateBtn = document.getElementById('otaUpdateBtn');
             updateBtn.disabled = true;
             checkBtn.disabled = true;
+            document.getElementById('rollbackBtn').disabled = true;
             OtaShowStatus("Starting update…", "secondary");
             OtaShowProgress(true, 0);
             try {
@@ -375,6 +386,7 @@
                     OtaShowStatus(data.error || "Could not start the update.", "danger");
                     OtaShowProgress(false, 0);
                     checkBtn.disabled = false;
+                    refreshBackup();
                     return;
                 }
                 OtaPollStatus();
@@ -382,6 +394,7 @@
                 OtaShowStatus("Could not start the update.", "danger");
                 OtaShowProgress(false, 0);
                 checkBtn.disabled = false;
+                refreshBackup();
             }
         }
 
@@ -418,15 +431,11 @@
             if (passwordInput.type === 'password') {
                 // Show the password
                 passwordInput.type = 'text';
-                // Change the icon to 'eye' (open)
-                toggleIcon.classList.remove('bi-eye-slash');
-                toggleIcon.classList.add('bi-eye');
+                toggleIcon.textContent = 'Hide';
             } else {
                 // Hide the password
                 passwordInput.type = 'password';
-                // Change the icon to 'eye-slash' (closed)
-                toggleIcon.classList.remove('bi-eye');
-                toggleIcon.classList.add('bi-eye-slash');
+                toggleIcon.textContent = 'Show';
             }
         }
 
@@ -463,7 +472,7 @@
                         class="btn btn-outline-secondary" 
                         type="button" 
                         onclick="togglePasswordVisibility('${key}', '${toggleIconId}')" >
-                        <i class="bi bi-eye-slash" id="${toggleIconId}"></i> </button>
+                        <span id="${toggleIconId}">Show</span></button>
                 </div>
             `;
         }
@@ -557,14 +566,15 @@
             });
         }
 
-        async function SendSettings() {
+        async function SendSettings(settings = config) {
             const data = await fetch("/api/settings", {
                 method: "POST",
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify(config)
+                body: JSON.stringify(settings)
             });
+            return data.ok;
         }
 
         function SetSettings(key, value) {
@@ -644,6 +654,7 @@
 
             GenSettings(WifiElem, "Wifi");
             GenSettings(LimitsElem, "Limits");
+            setupSpectrum(document.querySelector("#priceColors"), LimitsElem, config, global_settings.data.Spectrum, SendSettings);
             GenSettings(DisplayElem, "Display");
 
         }

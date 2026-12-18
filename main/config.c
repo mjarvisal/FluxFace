@@ -18,7 +18,46 @@
 #include "countries.h"
 #include "mutex.h"
 
-#define CONFIGBUFLEN 2048
+static spectrum_t spectrum;
+static portMUX_TYPE spectrum_lock = portMUX_INITIALIZER_UNLOCKED;
+
+spectrum_t CONFIG_spectrum(void)
+{
+    taskENTER_CRITICAL(&spectrum_lock);
+    spectrum_t result = spectrum;
+    taskEXIT_CRITICAL(&spectrum_lock);
+    return result;
+}
+
+static void read_spectrum(cJSON *root)
+{
+    cJSON *obj = cJSON_GetObjectItemCaseSensitive(root, "Spectrum");
+    spectrum_t s = {0};
+    const struct { const char *name; int *dest; int max; } fields[] = {
+        {"low", &s.low, 10000000}, {"high", &s.high, 10000000},
+        {"lowHue", &s.hue, 359}, {"lowSat", &s.low_s, 100},
+        {"highSat", &s.high_s, 100}, {"lowValue", &s.low_v, 100},
+        {"highValue", &s.high_v, 100}, {"highHue", &s.sweep, 359}
+    };
+    bool valid = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(obj, "enabled"));
+    for (size_t i = 0; valid && i < sizeof(fields)/sizeof(fields[0]); ++i) {
+        cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, fields[i].name);
+        valid = cJSON_IsNumber(v) && v->valuedouble == v->valueint &&
+                v->valueint >= (i < 2 ? -10000000 : 0) && v->valueint <= fields[i].max;
+        if (valid) *fields[i].dest = v->valueint;
+    }
+    cJSON *reverse = cJSON_GetObjectItemCaseSensitive(obj, "reverse");
+    s.enabled = valid && s.high > s.low && cJSON_IsBool(reverse);
+    s.sweep -= s.hue;
+    if (cJSON_IsTrue(reverse)) {
+        if (s.sweep >= 0) s.sweep -= 360;
+    } else if (s.sweep <= 0) {
+        s.sweep += 360;
+    }
+    taskENTER_CRITICAL(&spectrum_lock);
+    spectrum = s;
+    taskEXIT_CRITICAL(&spectrum_lock);
+}
 
 static bool s_timezone_country_applied = false;
 static enum countries s_applied_country;
@@ -237,13 +276,8 @@ esp_err_t CONFIG_read_config_file( void )
     }
     else
     {
-        size_t read_bytes = 0, total_len = 0;
-        char* buf_ptr = configbuf;
-        do
-        {
-            read_bytes = fread(buf_ptr++, 1, 1, f);
-            if (read_bytes > 0) total_len += read_bytes;
-        } while ( read_bytes > 0  && total_len <= CONFIGBUFLEN);
+        size_t total_len = fread(configbuf, 1, sizeof(configbuf) - 1, f);
+        configbuf[total_len] = '\0';
         fclose(f);
         mutex_unlock(MUTEX_TYPE_FILE);
         err = ESP_OK;
@@ -256,6 +290,7 @@ esp_err_t CONFIG_read_config_file( void )
                 err = parse_config_map(root, main_config_map, 
                                     sizeof(main_config_map) / sizeof(config_item_t));
 
+                read_spectrum(root);
                 cJSON_Delete(root);
             } else {
                 // Handle cJSON_Parse failure

@@ -3,6 +3,18 @@
         "WIFISSID": "",
         "WIFIPassword": ""
     },
+    "Spectrum": {
+        "enabled": true,
+        "low": 400,
+        "high": 2000,
+        "reverse": true,
+        "lowHue": 120,
+        "highHue": 0,
+        "lowSat": 100,
+        "highSat": 100,
+        "lowValue": 100,
+        "highValue": 100
+    },
     "Limits": {
         "LimitsNumber": "3",
         "Limit_1": "3.5",

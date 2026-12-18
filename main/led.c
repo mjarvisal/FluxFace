@@ -282,7 +282,8 @@ int calculate_pulsing ( void )
     return pulsing;
 }
 
-void set_led_colors(int i, uint price_index, uint limit, led_strip_handle_t led_strip_handle)
+static void set_led_colors(int i, uint price_index, uint limit, led_strip_handle_t led_strip_handle,
+                           const spectrum_t *scale)
 {
     double brightness = 0.5; /* default to 50% */
 
@@ -324,9 +325,14 @@ void set_led_colors(int i, uint price_index, uint limit, led_strip_handle_t led_
         }
         else
         {
-            red = led_gen_config->Limits[limit].LED_color.red;
-            green = led_gen_config->Limits[limit].LED_color.green;
-            blue = led_gen_config->Limits[limit].LED_color.blue;
+            double price = price_info->prices[price_index].price_per_kwh;
+            if (scale && scale->enabled && isfinite(price)) {
+                spectrum_rgb(*scale, price, &red, &green, &blue);
+            } else {
+                red = led_gen_config->Limits[limit].LED_color.red;
+                green = led_gen_config->Limits[limit].LED_color.green;
+                blue = led_gen_config->Limits[limit].LED_color.blue;
+            }
             white = 0;
         }
     }
@@ -354,7 +360,7 @@ void LED_set_init_colors( void )
     taskENTER_CRITICAL(&my_spinlock);
     for(int i=0; i<LED_STRIP_LED_COUNT; i++)
     {
-        set_led_colors(i, 1, INIT_COLORS, led_strip);
+        set_led_colors(i, 1, INIT_COLORS, led_strip, NULL);
     }
     taskEXIT_CRITICAL(&my_spinlock);
 }
@@ -388,14 +394,15 @@ void LED_Task ( void * pvParameters )
             mutex_lock(MUTEX_TYPE_TIMEZONE);
             localtime_r(&now, &timeinfo);
             mutex_unlock(MUTEX_TYPE_TIMEZONE);
+            const spectrum_t scale = CONFIG_spectrum();
 
             taskENTER_CRITICAL(&my_spinlock);
             for(int i=0; i<LED_STRIP_LED_COUNT; i++)
             {
                 uint price_index = calculate_price_index(i, &timeinfo);
-                uint limit = calculate_limit_index(i, price_index);
+                uint limit = scale.enabled ? MAX_LIMITS : calculate_limit_index(i, price_index);
 
-                set_led_colors(i, price_index, limit, led_strip);
+                set_led_colors(i, price_index, limit, led_strip, &scale);
             }
             taskEXIT_CRITICAL(&my_spinlock);
 #ifdef DEBUG_ENABLE
@@ -410,7 +417,7 @@ void LED_Task ( void * pvParameters )
             taskENTER_CRITICAL(&my_spinlock);
             for(int i=0; i<LED_STRIP_LED_COUNT; i++)
             {
-                set_led_colors(i, 1, MAX_LIMITS, led_strip);
+                set_led_colors(i, 1, MAX_LIMITS, led_strip, NULL);
             }
             taskEXIT_CRITICAL(&my_spinlock);
 #ifdef DEBUG_ENABLE

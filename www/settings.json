@@ -13,6 +13,18 @@
                 "defaultValue": ""
             }
         },
+        "Spectrum": {
+            "enabled":   { "type": "switch",  "defaultValue": false },
+            "low":       { "type": "numeric", "defaultValue": 400 },
+            "high":      { "type": "numeric", "defaultValue": 2000 },
+            "reverse":   { "type": "switch",  "defaultValue": true },
+            "lowHue":    { "type": "range", "min": 0, "max": 359, "defaultValue": 120 },
+            "highHue":   { "type": "range", "min": 0, "max": 359, "defaultValue": 0 },
+            "lowSat":    { "type": "range", "min": 0, "max": 100, "defaultValue": 100 },
+            "highSat":   { "type": "range", "min": 0, "max": 100, "defaultValue": 100 },
+            "lowValue":  { "type": "range", "min": 0, "max": 100, "defaultValue": 100 },
+            "highValue": { "type": "range", "min": 0, "max": 100, "defaultValue": 100 }
+        },
         "Limits": {
             "LimitsNumber": {
                 "type": "select",

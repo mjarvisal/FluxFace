@@ -3,9 +3,10 @@
 
 #include "esp_err.h"
 
-/* Install the ESP_LOG output hook before filesystem initialization, then start
- * the file writer after LittleFS has been mounted. */
+#include <stddef.h>
+
+/* Recent diagnostics are volatile; copying does not hold a lock during HTTP I/O. */
 esp_err_t debug_log_init(void);
-esp_err_t debug_log_start(void);
+size_t debug_log_snapshot(char *buffer, size_t capacity);
 
 #endif /* MAIN_DEBUG_LOG_H_ */

@@ -288,6 +288,13 @@ static void ota_update_task(void *arg)
     esp_restart();
 }
 
+/* Caller holds MUTEX_TYPE_OTA. A successful operation owns the slots until
+ * restart, including the delay while the HTTP response is sent. */
+static bool ota_busy(void)
+{
+    return s_state != OTA_STATE_IDLE && s_state != OTA_STATE_ERROR;
+}
+
 esp_err_t ota_start_update(void)
 {
     if (!wifi_is_connected()) {
@@ -295,7 +302,7 @@ esp_err_t ota_start_update(void)
     }
 
     mutex_lock(MUTEX_TYPE_OTA);
-    bool busy = (s_state == OTA_STATE_CHECKING || s_state == OTA_STATE_DOWNLOADING);
+    bool busy = ota_busy();
     if (!busy) {
         s_state = OTA_STATE_DOWNLOADING;
         s_progress = 0;
@@ -313,6 +320,70 @@ esp_err_t ota_start_update(void)
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
+}
+
+/* With two OTA slots the previous boot entry must point to the other slot.
+ * Hold the OTA mutex through verification so a download cannot replace it. */
+static const esp_partition_t *find_backup(ota_backup_t *backup)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    if (!running || esp_ota_get_boot_partition() != running ||
+        esp_ota_get_app_partition_count() != 2) {
+        return NULL;
+    }
+
+    const esp_partition_t *other = esp_ota_get_next_update_partition(running);
+    esp_app_desc_t desc;
+    esp_ota_img_states_t state;
+    if (!other || other == running ||
+        esp_ota_get_state_partition(other, &state) != ESP_OK ||
+        (state != ESP_OTA_IMG_VALID && state != ESP_OTA_IMG_UNDEFINED) ||
+        esp_ota_get_partition_description(other, &desc) != ESP_OK ||
+        strncmp(desc.project_name, esp_app_get_description()->project_name, sizeof(desc.project_name)) != 0 ||
+        !esp_ota_check_rollback_is_possible()) {
+        return NULL;
+    }
+
+    memcpy(backup->version, desc.version, sizeof(desc.version));
+    backup->version[sizeof(desc.version)] = '\0';
+    for (size_t i = 0; i < sizeof(desc.app_elf_sha256); ++i) {
+        snprintf(backup->id + 2 * i, 3, "%02x", desc.app_elf_sha256[i]);
+    }
+    return other;
+}
+
+esp_err_t ota_get_backup(ota_backup_t *backup)
+{
+    mutex_lock(MUTEX_TYPE_OTA);
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (!ota_busy()) {
+        err = find_backup(backup) ? ESP_OK : ESP_ERR_NOT_FOUND;
+    }
+    mutex_unlock(MUTEX_TYPE_OTA);
+    return err;
+}
+
+esp_err_t ota_select_backup(const char *expected_id)
+{
+    ota_backup_t backup;
+    mutex_lock(MUTEX_TYPE_OTA);
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (!ota_busy()) {
+        const esp_partition_t *other = find_backup(&backup);
+        if (other && strcmp(expected_id, backup.id) == 0) {
+            err = esp_ota_set_boot_partition(other);
+            if (err == ESP_OK) {
+                s_state = OTA_STATE_SUCCESS;
+                s_progress = 100;
+                strlcpy(s_message, "Backup selected, rebooting", sizeof(s_message));
+                ESP_LOGI(TAG, "Selected %s (%s) for next boot", other->label, backup.version);
+            }
+        } else {
+            err = ESP_ERR_NOT_FOUND;
+        }
+    }
+    mutex_unlock(MUTEX_TYPE_OTA);
+    return err;
 }
 
 void ota_mark_valid(void)
